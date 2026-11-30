@@ -1,6 +1,6 @@
 package game;
 
-import java.util.Arrays;
+import java.util.List;
 import java.util.Set;
 
 /**
@@ -17,8 +17,7 @@ public final class GameWorld {
 
     private final Stage stage;
     private double x, y;
-    private final double[] travelled;
-    private final boolean[] forward;
+    private final List<ObstacleMotion> obstacles;
     private final boolean[] coins;
     private int deaths;
     private double elapsed, invincible;
@@ -28,9 +27,7 @@ public final class GameWorld {
         this.stage = stage;
         x = stage.start().x();
         y = stage.start().y();
-        travelled = new double[stage.obstacles().size()];
-        forward = new boolean[travelled.length];
-        Arrays.fill(forward, true);
+        obstacles = stage.obstacles().stream().map(ObstacleMotion::new).toList();
         coins = new boolean[stage.coins().size()];
     }
 
@@ -39,7 +36,7 @@ public final class GameWorld {
         if (cleared) return;
         elapsed += dt;
         invincible = Math.max(0, invincible - dt);
-        for (int i = 0; i < travelled.length; i++) moveObstacle(i, dt);
+        for (ObstacleMotion obstacle : obstacles) obstacle.step(dt);
 
         double dx = (held.contains('D') ? 1 : 0) - (held.contains('A') ? 1 : 0);
         double dy = (held.contains('S') ? 1 : 0) - (held.contains('W') ? 1 : 0);
@@ -64,19 +61,6 @@ public final class GameWorld {
         if (stage.finish().contains(x, y)) cleared = true;
     }
 
-    private void moveObstacle(int i, double dt) {
-        Stage.Obstacle obstacle = stage.obstacles().get(i);
-        double length = obstacle.length();
-        travelled[i] += (forward[i] ? 1 : -1) * obstacle.speed() * dt;
-        if (travelled[i] >= length) {
-            travelled[i] = Math.max(0, 2 * length - travelled[i]);
-            forward[i] = false;
-        } else if (travelled[i] <= 0) {
-            travelled[i] = Math.min(length, -travelled[i]);
-            forward[i] = true;
-        }
-    }
-
     private boolean walkable(double px, double py) {
         for (double cx : new double[] {px - FOOT_HALF_WIDTH, px, px + FOOT_HALF_WIDTH}) {
             for (double cy : new double[] {py - FOOT_HEIGHT, py}) {
@@ -87,16 +71,24 @@ public final class GameWorld {
     }
 
     private boolean hitsObstacle() {
-        for (int i = 0; i < travelled.length; i++) {
-            Stage.Obstacle obstacle = stage.obstacles().get(i);
-            boolean horizontal = obstacle.horizontal();
-            double halfWidth = (horizontal ? obstacle.kind().length : obstacle.kind().thickness) / 2;
-            double halfHeight = (horizontal ? obstacle.kind().thickness : obstacle.kind().length) / 2;
-            double ox = obstacleX(i), oy = obstacleY(i);
-            if (x + BODY_HALF_WIDTH > ox - halfWidth && x - BODY_HALF_WIDTH < ox + halfWidth
-                    && y > oy - halfHeight && y - BODY_HEIGHT < oy + halfHeight) return true;
+        for (int i = 0; i < obstacles.size(); i++) {
+            if (overlapsObstacle(obstacles.get(i), stage.obstacles().get(i).kind())) return true;
         }
         return false;
+    }
+
+    private boolean overlapsObstacle(ObstacleMotion motion, Stage.Kind kind) {
+        double halfBodyHeight = BODY_HEIGHT / 2;
+        double dx = x - motion.x(), dy = y - halfBodyHeight - motion.y();
+        double halfLength = kind.length / 2, halfThickness = kind.thickness / 2;
+        // 레미콘은 수평을 유지하고, 철근과 통나무는 이동 방향으로 회전한다.
+        double cos = kind == Stage.Kind.REMICON ? 1 : motion.headingX();
+        double sin = kind == Stage.Kind.REMICON ? 0 : motion.headingY();
+        double across = Math.abs(cos), vertical = Math.abs(sin);
+        return Math.abs(dx) < BODY_HALF_WIDTH + halfLength * across + halfThickness * vertical
+            && Math.abs(dy) < halfBodyHeight + halfLength * vertical + halfThickness * across
+            && Math.abs(dx * cos + dy * sin) < halfLength + BODY_HALF_WIDTH * across + halfBodyHeight * vertical
+            && Math.abs(dy * cos - dx * sin) < halfThickness + BODY_HALF_WIDTH * vertical + halfBodyHeight * across;
     }
 
     public Stage stage() { return stage; }
@@ -114,12 +106,10 @@ public final class GameWorld {
     }
 
     public double obstacleX(int i) {
-        Stage.Obstacle o = stage.obstacles().get(i);
-        return o.x1() + (o.x2() - o.x1()) * travelled[i] / o.length();
+        return obstacles.get(i).x();
     }
 
     public double obstacleY(int i) {
-        Stage.Obstacle o = stage.obstacles().get(i);
-        return o.y1() + (o.y2() - o.y1()) * travelled[i] / o.length();
+        return obstacles.get(i).y();
     }
 }

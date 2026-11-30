@@ -118,8 +118,8 @@ public final class JavaChatServer implements AutoCloseable {
                 case "/KEY" -> {
                     if (game == null || fields.length != 3 || fields[1].length() != 1) return;
                     if (!fields[2].equals("DOWN") && !fields[2].equals("UP")) return;
-                    String change = game.changeKey(user.playerId, fields[1].charAt(0), fields[2].equals("DOWN"));
-                    if (change != null) broadcast(List.of(change));
+                    List<String> change = game.changeKey(user.playerId, fields[1].charAt(0), fields[2].equals("DOWN"));
+                    if (!change.isEmpty()) broadcast(change);
                 }
                 case "/NEXT" -> {
                     Stage next = game == null ? null : game.nextStage();
