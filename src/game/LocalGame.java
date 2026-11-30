@@ -3,7 +3,6 @@ package game;
 import java.awt.EventQueue;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import javax.swing.JFrame;
@@ -12,10 +11,12 @@ import javax.swing.Timer;
 /**
  * 서버 없이 화면과 조작을 확인하는 임시 모드. GameWorld를 이 컴퓨터에서 돌려 결과를 GamePanel에 넣는다.
  * 서버가 붙으면 같은 GameWorld를 서버가 돌리고, 서버 메시지로 GamePanel의 같은 메서드를 부르면 된다.
+ * 멀티플레이와 같이, 키를 떼도 새 방향 입력이나 충돌이 있을 때까지 이동한다.
  */
 public final class LocalGame implements GamePanel.Listener {
     private final GamePanel panel = new GamePanel(this);
-    private final Set<Character> held = new HashSet<>();
+    // 마지막으로 누른 방향. 키를 떼도 다른 키를 누를 때까지 이 방향으로 계속 움직인다. 0이면 멈춤.
+    private char direction;
     private final Timer ticker = new Timer(16, event -> tick());
     private final Runnable onExit;
     private GameWorld world;
@@ -35,6 +36,7 @@ public final class LocalGame implements GamePanel.Listener {
 
     private void start(Stage stage) {
         world = new GameWorld(stage);
+        direction = 0;
         shownDeaths = 0;
         shownClear = false;
         last = System.nanoTime();
@@ -47,7 +49,7 @@ public final class LocalGame implements GamePanel.Listener {
 
     private void tick() {
         long now = System.nanoTime();
-        world.step(Math.min(0.05, (now - last) / 1e9), held);
+        world.step(Math.min(0.05, (now - last) / 1e9), direction == 0 ? Set.of() : Set.of(direction));
         last = now;
         push();
     }
@@ -64,16 +66,26 @@ public final class LocalGame implements GamePanel.Listener {
         if (world.deaths() != shownDeaths) {
             shownDeaths = world.deaths();
             panel.playerHit(shownDeaths);
+            // 넘어져 출발점으로 돌아가면 멈춘다. 그대로 두면 출발하자마자 같은 방향으로 다시 달려간다.
+            setDirection((char) 0);
         }
         if (world.cleared() && !shownClear) {
             shownClear = true;
+            setDirection((char) 0);
             panel.showClear(world.elapsedMillis(), world.deaths(), Stage.of(world.stage().number() + 1) != null);
         }
     }
 
+    // 키를 뗀 것은 무시하고, 새로 누른 키만 방향을 바꾼다.
     @Override public void keyChanged(char key, boolean pressed) {
-        if (pressed) held.add(key);
-        else held.remove(key);
+        if (pressed) setDirection(key);
+    }
+
+    // 지금 움직이는 방향의 키를 화면 아래 키 표시에 켜 둔다.
+    private void setDirection(char next) {
+        if (direction != 0) panel.setKeyHeld(direction, false);
+        direction = next;
+        if (next != 0) panel.setKeyHeld(next, true);
     }
 
     @Override public void exitRequested() {

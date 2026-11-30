@@ -22,6 +22,7 @@ import java.awt.font.TextAttribute;
 import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
+import java.awt.geom.Line2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -287,6 +288,7 @@ public final class GamePanel extends JPanel {
 
         long now = System.nanoTime();
         g.drawImage(image(stage.background()), 0, 0, WIDTH, HEIGHT, null);
+        paintCrossingWarnings(g);
         paintCoins(g, now);
         paintPlayer(g, now);
         paintObstacles(g);
@@ -332,6 +334,10 @@ public final class GamePanel extends JPanel {
     private void paintObstacles(Graphics2D g) {
         for (int i = 0; i < obstacleX.length; i++) {
             Stage.Kind kind = stage.obstacles().get(i).kind();
+            if (kind == Stage.Kind.LOG) {
+                paintFlyingLog(g, obstacleX[i], obstacleY[i], Math.atan2(headingY[i], headingX[i]));
+                continue;
+            }
             BufferedImage sprite = image(kind.sprite);
             // PNG는 Figma에서 2배로 내보냈으므로 절반이 화면 크기다.
             double width = sprite.getWidth() / 2.0 * kind.scale, height = sprite.getHeight() / 2.0 * kind.scale;
@@ -347,6 +353,58 @@ public final class GamePanel extends JPanel {
             t.scale(width / sprite.getWidth(), height / sprite.getHeight());
             g.drawImage(sprite, t, null);
         }
+    }
+
+    private void paintCrossingWarnings(Graphics2D g) {
+        for (int i = 0; i < obstacleX.length; i++) {
+            Stage.Crossing crossing = stage.obstacles().get(i).crossing();
+            if (crossing == null || !crossing.waitingAt(obstacleX[i], obstacleY[i])) continue;
+            var line = new Line2D.Double(crossing.launch().x(), crossing.launch().y(),
+                crossing.exit().x(), crossing.exit().y());
+            Graphics2D warning = (Graphics2D) g.create();
+            warning.setColor(new Color(239, 112, 47, 88));
+            warning.setStroke(new BasicStroke(33));
+            warning.draw(line);
+            warning.setColor(new Color(108, 50, 30, 168));
+            warning.setStroke(new BasicStroke(6, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
+                new float[]{16, 12}, 0));
+            warning.draw(line);
+            warning.setColor(new Color(255, 233, 169));
+            warning.setStroke(new BasicStroke(3, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1,
+                new float[]{16, 12}, 0));
+            warning.draw(line);
+            warning.dispose();
+        }
+    }
+
+    private void paintFlyingLog(Graphics2D g, double x, double y, double angle) {
+        Graphics2D log = (Graphics2D) g.create();
+        log.translate(x, y);
+        log.rotate(angle);
+        log.setStroke(new BasicStroke(3.5f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        log.setColor(new Color(255, 240, 207, 190));
+        log.drawLine(-86, -11, -61, -11);
+        log.drawLine(-78, 2, -61, 2);
+        log.drawLine(-91, 13, -64, 13);
+
+        var trunk = new RoundRectangle2D.Double(-55, -18, 110, 36, 22, 24);
+        log.setColor(new Color(0xA8673F));
+        log.fill(trunk);
+        log.setColor(new Color(0x4B362D));
+        log.draw(trunk);
+        log.drawLine(-41, -5, -12, -5);
+        log.drawLine(-26, 8, 18, 8);
+        log.drawLine(1, -17, 12, -28);
+        log.setColor(new Color(0x5C8953));
+        log.fillOval(8, -30, 19, 9);
+
+        var end = new Ellipse2D.Double(33, -17, 22, 34);
+        log.setColor(new Color(0xF1C286));
+        log.fill(end);
+        log.setColor(new Color(0x694632));
+        log.draw(end);
+        log.drawOval(39, -10, 10, 20);
+        log.dispose();
     }
 
     private void paintHitEffect(Graphics2D g, long now) {
