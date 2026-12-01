@@ -6,7 +6,6 @@ import game.Stage;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.EventQueue;
-import java.awt.GridLayout;
 import java.awt.Insets;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
@@ -15,10 +14,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
-import javax.swing.JLabel;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
-import javax.swing.JTextField;
 import javax.swing.SwingWorker;
 import server.JavaChatServer;
 
@@ -64,42 +61,31 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
 
     private void showConnectionForm(boolean host) {
         if (connecting) return;
-        JTextField nickname = new JTextField(16);
-        JTextField address = new JTextField("127.0.0.1", 16);
-        JTextField port = new JTextField(String.valueOf(JavaChatServer.DEFAULT_PORT), 16);
-        JPanel form = new JPanel(new GridLayout(0, 2, 10, 8));
-        form.add(new JLabel("닉네임"));
-        form.add(nickname);
-        if (!host) {
-            form.add(new JLabel("서버 주소"));
-            form.add(address);
-        }
-        form.add(new JLabel("포트"));
-        form.add(port);
-
-        String title = host ? "방 만들기" : "참여하기";
-        while (JOptionPane.showConfirmDialog(this, form, title, JOptionPane.OK_CANCEL_OPTION,
-                JOptionPane.PLAIN_MESSAGE) == JOptionPane.OK_OPTION) {
-            String name = nickname.getText().strip();
-            String ip = address.getText().strip();
-            try {
-                if (name.isEmpty() || name.length() > 20 || name.chars().anyMatch(Character::isISOControl)) {
-                    throw new IllegalArgumentException("닉네임은 제어 문자 없이 1~20자로 입력하세요.");
+        RoomFormPanel[] form = new RoomFormPanel[1];
+        form[0] = new RoomFormPanel(host, JavaChatServer.DEFAULT_PORT, new RoomFormPanel.Actions() {
+            @Override public void submit(String name, String ip, String port) {
+                try {
+                    if (name.isEmpty() || name.length() > 20 || name.chars().anyMatch(Character::isISOControl)) {
+                        throw new IllegalArgumentException("닉네임은 제어 문자 없이 1~20자로 입력하세요.");
+                    }
+                    if (!host && ip.isEmpty()) throw new IllegalArgumentException("방 주소를 입력하세요.");
+                    int number = Integer.parseInt(port);
+                    if (number < 1 || number > 65535) throw new NumberFormatException();
+                    form[0].setBusy(true);
+                    connect(host, host ? "127.0.0.1" : ip, number, name, form[0]);
+                } catch (NumberFormatException ex) {
+                    form[0].showError("포트는 1~65535 사이 숫자로 입력하세요.");
+                } catch (IllegalArgumentException ex) {
+                    form[0].showError(ex.getMessage());
                 }
-                if (ip.isEmpty()) throw new IllegalArgumentException("서버 주소를 입력하세요.");
-                int number = Integer.parseInt(port.getText().strip());
-                if (number < 1 || number > 65535) throw new NumberFormatException();
-                connect(host, ip, number, name);
-                return;
-            } catch (NumberFormatException ex) {
-                showError("포트는 1~65535 사이 숫자로 입력하세요.");
-            } catch (IllegalArgumentException ex) {
-                showError(ex.getMessage());
             }
-        }
+
+            @Override public void cancel() { showPanel(menu); }
+        });
+        showPanel(form[0]);
     }
 
-    private void connect(boolean host, String address, int port, String name) {
+    private void connect(boolean host, String address, int port, String name, RoomFormPanel form) {
         connecting = true;
         setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
         JavaChatClientView next = new JavaChatClientView(name, this::leaveRoom);
@@ -113,8 +99,7 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
                 try {
                     // 클라이언트가 /JOIN_OK와 참가자 ID를 받으면 connect()가 끝난다.
                     next.connect(address, port);
-                    roomInfo = server != null ? "방 주소: " + server.localAddresses() + "   /   포트: " + port
-                        : "접속 주소: " + address + "   /   포트: " + port;
+                    roomInfo = "방 주소 " + (server != null ? server.localAddresses() : address) + "  ·  포트 " + port;
                     return server;
                 } catch (IOException | RuntimeException ex) {
                     next.close();
@@ -150,7 +135,9 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
                 } catch (InterruptedException ex) {
                     Thread.currentThread().interrupt();
                 } catch (ExecutionException ex) {
-                    if (isDisplayable()) showError("방에 연결할 수 없습니다.\n" + ex.getCause().getMessage());
+                    // 입력 화면에 실패 이유를 띄우고 다시 입력할 수 있게 한다.
+                    form.setBusy(false);
+                    form.showError("연결할 수 없어요: " + ex.getCause().getMessage());
                 }
             }
         }.execute();
@@ -281,7 +268,13 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
 
     @Override
     public void howToPlay() {
-        JOptionPane.showMessageDialog(this, JOptionPane.INFORMATION_MESSAGE);
+        JOptionPane.showMessageDialog(this,
+            "한 명이 방을 만들고 친구에게 방 주소와 포트를 알려 주세요.\n"
+            + "친구는 참여하기에서 주소와 포트를 입력하면 같은 대기실에 들어와요.\n\n"
+            + "게임이 시작되면 각자 맡은 키(W·A·S·D)로 상상부기 하나를 함께 움직여요.\n"
+            + "키를 한 번 누르면 다른 방향 키를 누를 때까지 그 방향으로 계속 가요.\n"
+            + "날아오는 레미콘과 철근을 피해 한성대까지 가면 성공!",
+            "게임 방법", JOptionPane.INFORMATION_MESSAGE);
     }
 
     @Override

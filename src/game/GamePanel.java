@@ -23,6 +23,7 @@ import java.awt.font.TextLayout;
 import java.awt.geom.AffineTransform;
 import java.awt.geom.Ellipse2D;
 import java.awt.geom.Line2D;
+import java.awt.geom.Path2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
 import java.io.IOException;
@@ -77,6 +78,7 @@ public final class GamePanel extends JPanel {
     private final Listener listener;
     private final Timer frames = new Timer(16, event -> repaint());
     private final Set<Character> held = new HashSet<>();
+    // 서버(로컬 모드에서는 LocalGame)가 고른 이동 방향. 방향 유지 조작이라 키를 떼도 남아 있다.
     private final Set<Character> othersHeld = new HashSet<>();
     private final WindowAdapter focusWatcher = new WindowAdapter() {
         @Override public void windowLostFocus(WindowEvent event) { releaseAll(); }
@@ -188,7 +190,7 @@ public final class GamePanel extends JPanel {
         });
     }
 
-    /** 다른 참가자가 키를 누르고 있는지 표시한다. 내 입력은 화면이 직접 표시한다. */
+    /** 서버가 고른 이동 방향(/HELD)을 표시한다. 키를 떼도 다른 방향을 고를 때까지 켜져 있다. */
     public void setKeyHeld(char key, boolean pressed) {
         edt(() -> { if (pressed) othersHeld.add(key); else othersHeld.remove(key); });
     }
@@ -291,6 +293,7 @@ public final class GamePanel extends JPanel {
         paintCrossingWarnings(g);
         paintCoins(g, now);
         paintPlayer(g, now);
+        paintHeading(g, now);
         paintObstacles(g);
         paintHitEffect(g, now);
         paintHud(g, now);
@@ -457,7 +460,7 @@ public final class GamePanel extends JPanel {
         text(g, coinText, 28, OUTLINE, 1260 - coinWidth + 54, 42);
 
         paintSlots(g);
-        paintMyKeys(g);
+        paintMyKeys(g, now);
         double hintWidth = width(g, "Esc 나가기", 14) + 20;
         pill(g, 1264 - hintWidth, 692, hintWidth, 22, new Color(47, 74, 69, 150));
         text(g, "Esc 나가기", 14, CREAM, 1274 - hintWidth, 703);
@@ -487,30 +490,105 @@ public final class GamePanel extends JPanel {
                 g.draw(new RoundRectangle2D.Double(tagX, rowY + 8, 26, 21, 21, 21));
                 text(g, "나", 15, OUTLINE, tagX + (26 - width(g, "나", 15)) / 2, rowY + 18.5);
             }
-            // 키를 누르고 있는 동안 막대가 채워진다.
+            // 지금 이 키의 방향으로 가고 있으면 막대가 채워진다.
             pill(g, nameX, rowY + 31, 104, 7, new Color(0xE6DCC8));
             if (pressed) pill(g, nameX, rowY + 31, 104, 7, color);
         }
     }
 
-    private void paintMyKeys(Graphics2D g) {
+    private void paintMyKeys(Graphics2D g, long now) {
         List<Slot> mine = slots.stream().filter(Slot::mine).toList();
         if (mine.isEmpty()) return;
         String label;
         if (mine.size() == KEYS.length) label = "모든 방향 담당";
         else if (mine.size() == 1) label = direction(mine.get(0).key()) + " 이동 담당";
         else label = String.join("·", mine.stream().map(slot -> direction(slot.key())).toList()) + " 담당";
+        // 키를 떼도 계속 움직이므로, 지금 가는 방향(또는 멈춤)을 오른쪽에 같이 보여 준다.
+        char heading = heading();
+        boolean moving = heading != 0 && walking(now);
+        String status = heading == 0 ? "멈춤" : moving ? direction(heading) : "벽에 막힘";
         double caps = mine.size() * 34 + (mine.size() - 1) * 6;
-        double w = 16 + width(g, "내 키", 18) + 10 + caps + 10 + width(g, label, 18) + 18;
+        double statusWidth = width(g, "지금", 15) + 8 + (heading != 0 ? 22 : 0) + width(g, status, 18);
+        double w = 16 + width(g, "내 키", 18) + 10 + caps + 10 + width(g, label, 18) + 34 + statusWidth + 18;
         double x = (WIDTH - w) / 2, y = 664;
         card(g, x, y, w, 46, 23, CREAM, 4);
         double cx = x + 16 + text(g, "내 키", 18, TEAL, x + 16, y + 23) + 10;
         for (Slot slot : mine) {
-            Color color = PLAYER[Math.floorMod(slot.player() - 1, PLAYER.length)];
-            keycap(g, cx, y + 5, 34, slot.key(), color, held.contains(slot.key()));
+            keycap(g, cx, y + 5, 34, slot.key(), slotColor(slot), held.contains(slot.key()) || othersHeld.contains(slot.key()));
             cx += 40;
         }
-        text(g, label, 18, OUTLINE, cx + 4, y + 23);
+        cx += 4 + text(g, label, 18, OUTLINE, cx + 4, y + 23) + 16;
+        g.setColor(new Color(0xD9CBB0));
+        g.fillRect((int) cx, (int) y + 11, 2, 24);
+        cx += 16;
+        cx += text(g, "지금", 15, TEAL, cx, y + 23) + 8;
+        if (heading != 0) {
+            arrow(g, cx + 9, y + 23, 18, heading, moving ? keyColor(heading) : new Color(0xB9AE98));
+            cx += 22;
+        }
+        text(g, status, 18, moving ? OUTLINE : new Color(0x8A8172), cx, y + 23);
+    }
+
+    // 움직이는 동안 머리 위에 진행 방향을 담당자 색 화살표로 띄운다. 멈추면 숨긴다.
+    private void paintHeading(Graphics2D g, long now) {
+        char heading = heading();
+        if (heading == 0 || !walking(now) || clearMillis >= 0) return;
+        double cx = playerX, cy = playerY - 104;
+        Shape bubble = new Ellipse2D.Double(cx - 15, cy - 15, 30, 30);
+        g.setColor(OUTLINE);
+        g.fill(new Ellipse2D.Double(cx - 15, cy - 12, 30, 30));
+        g.setColor(CREAM);
+        g.fill(bubble);
+        g.setColor(OUTLINE);
+        g.setStroke(new BasicStroke(2.5f));
+        g.draw(bubble);
+        arrow(g, cx, cy, 18, heading, keyColor(heading));
+    }
+
+    /** 서버(로컬 모드에서는 LocalGame)가 고른 지금의 이동 방향. 없으면 0. */
+    private char heading() {
+        for (char key : KEYS) if (othersHeld.contains(key)) return key;
+        return 0;
+    }
+
+    private boolean walking(long now) {
+        return now - lastMove < 150 * MS;
+    }
+
+    private Color keyColor(char key) {
+        for (Slot slot : slots) if (slot.key() == key) return slotColor(slot);
+        return OUTLINE;
+    }
+
+    private static Color slotColor(Slot slot) {
+        return PLAYER[Math.floorMod(slot.player() - 1, PLAYER.length)];
+    }
+
+    /** (cx, cy)를 가운데로 key 방향을 가리키는 화살표. */
+    private void arrow(Graphics2D g, double cx, double cy, double size, char key, Color fill) {
+        double angle = switch (key) {
+            case 'W' -> -Math.PI / 2;
+            case 'S' -> Math.PI / 2;
+            case 'A' -> Math.PI;
+            default -> 0;
+        };
+        double h = size / 2;
+        Path2D shape = new Path2D.Double();
+        shape.moveTo(h, 0);
+        shape.lineTo(0, -h);
+        shape.lineTo(0, -h * 0.42);
+        shape.lineTo(-h, -h * 0.42);
+        shape.lineTo(-h, h * 0.42);
+        shape.lineTo(0, h * 0.42);
+        shape.lineTo(0, h);
+        shape.closePath();
+        Shape placed = AffineTransform.getTranslateInstance(cx, cy).createTransformedShape(
+            AffineTransform.getRotateInstance(angle).createTransformedShape(shape));
+        g.setColor(fill);
+        g.fill(placed);
+        g.setColor(OUTLINE);
+        g.setStroke(new BasicStroke(1.8f, BasicStroke.CAP_ROUND, BasicStroke.JOIN_ROUND));
+        g.draw(placed);
     }
 
     private void paintBanner(Graphics2D g, long now) {
