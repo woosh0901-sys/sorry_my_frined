@@ -164,7 +164,10 @@ public record Stage(int number, String title, String background, List<Area> path
             figureEightTruck(690, 610),
             crossing(Kind.LOG, new Point(-160, 518),
                 new Leg(-105, 518, 110, 0.85), new Leg(1390, 518, 610, 0),
-                new Leg(1390, -115, 950, 0), new Leg(-160, -115, 1200, 0), new Leg(-160, 518, 950, 2.3))));
+                new Leg(1390, -115, 950, 0), new Leg(-160, -115, 1200, 0), new Leg(-160, 518, 950, 2.3)),
+            // 코인 골목: 코인 앞을 오르내리며 막고, 위아래 끝에서 잠깐 멈춘다.
+            new Obstacle(Kind.REBAR, new Point(380, 58), List.of(
+                new Leg(380, 150, 150, 0.55), new Leg(380, 58, 150, 0.55)))));
 
     public static final Stage STAGE_2 = new Stage(2, "한성대 가는 길", "stage2",
         List.of(tiles(6, 14, 4, 3), tiles(7, 3, 3, 14), tiles(7, 3, 9, 3), tiles(13, 3, 3, 14),
@@ -188,7 +191,13 @@ public record Stage(int number, String title, String background, List<Area> path
                 new Leg(1390, 835, 1000, 0), new Leg(1390, -170, 1100, 0), new Leg(410, -170, 1150, 3.1)),
             crossing(Kind.REBAR, new Point(1050, 1035),
                 new Leg(1050, 832, 75, 0.62), new Leg(604, -112, 680, 0),
-                new Leg(1390, -112, 1150, 0), new Leg(1390, 1035, 1100, 0), new Leg(1050, 1035, 950, 3.8))));
+                new Leg(1390, -112, 1150, 0), new Leg(1390, 1035, 1100, 0), new Leg(1050, 1035, 950, 3.8)),
+            // 코인 골목: 코인과 윗길 사이를 오르내린다. 아래로 내려간 틈에 코인을 먹어야 한다.
+            new Obstacle(Kind.REBAR, new Point(460, 52), List.of(
+                new Leg(460, 200, 170, 0.6), new Leg(460, 52, 170, 0.4))),
+            // 도착 직전: 통로를 위아래로 쓸고 끝에서 멈춘다. 반대쪽 끝으로 붙어서 지나가야 한다.
+            new Obstacle(Kind.REBAR, new Point(1000, 578), List.of(
+                new Leg(1000, 668, 120, 0.5), new Leg(1000, 578, 120, 0.5)))));
 
     private static final List<Stage> ALL = List.of(STAGE_1, STAGE_2);
 
