@@ -26,6 +26,7 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
     private JavaChatServer hostedServer;
     private GamePanel game;
     private final List<GamePanel.Slot> slots = new ArrayList<>();
+    private final List<JavaChatClientView.Member> roomMembers = new ArrayList<>();
     private int stageNumber;
     private boolean connecting;
 
@@ -151,6 +152,13 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
                 case "/ROOM" -> {
                     if (fields.length == 3) chat.updateRoom(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]));
                 }
+                case "/MEMBERS_BEGIN" -> roomMembers.clear();
+                case "/MEMBER" -> {
+                    String[] member = message.split(" ", 4);
+                    if (member.length == 4) roomMembers.add(new JavaChatClientView.Member(
+                        Integer.parseInt(member[1]), Integer.parseInt(member[2]), member[3]));
+                }
+                case "/MEMBERS_END" -> chat.showMembers(roomMembers);
                 case "/START" -> {
                     if (fields.length == 2) showGame(Integer.parseInt(fields[1]));
                 }
@@ -250,6 +258,7 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
     }
 
     private void closeRoom() {
+        roomMembers.clear();
         game = null;
         slots.clear();
         if (chat != null) {

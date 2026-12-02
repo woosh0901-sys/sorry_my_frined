@@ -14,6 +14,7 @@ import java.net.NetworkInterface;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
 import java.util.StringJoiner;
@@ -104,7 +105,16 @@ public final class JavaChatServer implements AutoCloseable {
 
     private void broadcastRoom() {
         List<UserService> players = players();
-        if (!players.isEmpty()) broadcast(List.of("/ROOM " + players.get(0).playerId + " " + players.size()));
+        if (players.isEmpty()) return;
+        List<String> messages = new ArrayList<>();
+        messages.add("/ROOM " + players.get(0).playerId + " " + players.size());
+        messages.add("/MEMBERS_BEGIN");
+        for (int seat = 0; seat < players.size(); seat++) {
+            UserService player = players.get(seat);
+            messages.add("/MEMBER " + (seat + 1) + " " + player.playerId + " " + player.userName);
+        }
+        messages.add("/MEMBERS_END");
+        broadcast(messages);
     }
 
     private void receive(UserService user, String message) {
@@ -218,10 +228,11 @@ public final class JavaChatServer implements AutoCloseable {
 
         // 접속 후 첫 메시지로 참가를 처리하고, 승인 ID나 거절 사유를 보낸다.
         private String join(String request) {
-            String[] fields = request.split(" ", 2);
-            if (fields.length != 2 || !fields[0].equals("/JOIN")) return "INVALID_REQUEST";
+            String[] fields = request.split(" ", 3);
+            if (!fields[0].equals("/JOIN")) return "INVALID_REQUEST";
+            if (fields.length != 3 || !fields[1].equals(Stage.fingerprint())) return "STAGE_MISMATCH";
 
-            String name = fields[1].strip();
+            String name = fields[2].strip();
             if (name.isEmpty() || name.length() > 20 || name.chars().anyMatch(Character::isISOControl)) {
                 return "INVALID_NAME";
             }
