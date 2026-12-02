@@ -1,5 +1,6 @@
 package client;
 
+import game.Stage;
 import java.awt.BasicStroke;
 import java.awt.Color;
 import java.awt.Dimension;
@@ -38,6 +39,8 @@ import ui.Theme;
 /** 대기실 화면과 서버 연결. 화면 배치는 Figma "대기실 – 등굣길"을 따른다. */
 @SuppressWarnings("serial")
 public final class JavaChatClientView extends ScaledPanel implements AutoCloseable {
+    public record Member(int seat, int id, String name) { }
+
     private static final int MAX_PLAYERS = 4;
     private final String userName;
     private final Runnable onLeave;
@@ -59,6 +62,7 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
     private String roomInfo = "";
     private int hostId;
     private int memberCount = 1;
+    private List<Member> members = List.of();
 
     public JavaChatClientView(String userName, Runnable onLeave) {
         this.userName = userName;
@@ -89,7 +93,7 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
         input = new DataInputStream(socket.getInputStream());
         output = new DataOutputStream(socket.getOutputStream());
         // 첫 응답으로 참가자 ID를 받거나, 거절 사유를 메인 화면에 전달한다.
-        sendMessage("/JOIN " + userName);
+        sendMessage("/JOIN " + Stage.fingerprint() + " " + userName);
         String[] reply = input.readUTF().split(" ", 2);
         if (reply.length == 2 && reply[0].equals("/JOIN_ERROR")) {
             throw new IOException(switch (reply[1]) {
@@ -97,6 +101,7 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
                 case "DUPLICATE_NAME" -> "이미 사용 중인 닉네임이에요.";
                 case "ROOM_FULL" -> "방에 참가할 수 있는 인원이 모두 찼어요.";
                 case "GAME_IN_PROGRESS" -> "이미 게임을 진행 중인 방이에요.";
+                case "STAGE_MISMATCH" -> "서버와 스테이지 정보가 달라요. 두 컴퓨터에서 같은 최신 버전을 받아 다시 실행하세요.";
                 default -> "서버가 참가 요청을 거절했어요.";
             });
         }
@@ -187,6 +192,11 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
         boolean host = playerId == hostId;
         start.setVisible(host);
         start.setEnabled(host && count >= 2);
+        repaint();
+    }
+
+    public void showMembers(List<Member> members) {
+        this.members = List.copyOf(members);
         repaint();
     }
 
@@ -294,16 +304,15 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
         paintStartNote(g);
     }
 
-    // 서버가 인원 수와 방장만 알려 주므로, 나를 맨 위에 두고 나머지는 "친구"로 채운다.
+    // 서버가 보낸 좌석과 ID로 순서, 방장, 내 이름을 표시한다.
     private void paintSeats(Graphics2D g) {
         Theme.card(g, 816, 128, 432, 404, 24, Theme.CREAM, 5, 3);
         double titleWidth = Theme.text(g, "참가자", 20, Theme.OUTLINE, 840, 158);
-        Theme.text(g, "들어온 순서대로 W·S → A·D를 맡아요", 14, Theme.TEAL, 850 + titleWidth, 159);
-        boolean amHost = playerId != 0 && playerId == hostId;
+        Theme.text(g, "입장 순서에 따라 담당 키가 배정돼요", 14, Theme.TEAL, 850 + titleWidth, 159);
         for (int i = 0; i < MAX_PLAYERS; i++) {
             double x = 840, y = 186 + i * 84, w = 384, h = 74;
             var seat = new RoundRectangle2D.Double(x, y, w, h, 36, 36);
-            if (i >= memberCount) {
+            if (i >= members.size()) {
                 g.setColor(new Color(0xC9BEA5));
                 g.setStroke(new BasicStroke(2.5f, BasicStroke.CAP_BUTT, BasicStroke.JOIN_ROUND, 1, new float[] {8, 6}, 0));
                 g.draw(seat);
@@ -311,7 +320,8 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
                 continue;
             }
             Color color = Theme.PLAYER[i];
-            boolean me = i == 0;
+            Member member = members.get(i);
+            boolean me = member.id() == playerId;
             g.setColor(new Color(color.getRed(), color.getGreen(), color.getBlue(), me ? 56 : 31));
             g.fill(seat);
             var avatar = new Ellipse2D.Double(x + 12, y + 10, 54, 54);
@@ -321,12 +331,18 @@ public final class JavaChatClientView extends ScaledPanel implements AutoCloseab
             g.setColor(Theme.OUTLINE);
             g.setStroke(new BasicStroke(2.5f));
             g.draw(avatar);
-            String name = me ? userName : "친구";
+            String name = member.name();
+            if (Theme.width(g, name, 21) > 185) {
+                while (Theme.width(g, name + "…", 21) > 185) {
+                    name = name.substring(0, name.offsetByCodePoints(name.length(), -1));
+                }
+                name += "…";
+            }
             double tagX = x + 80 + Theme.text(g, name, 21, Theme.OUTLINE, x + 80, y + 27) + 8;
-            boolean host = me ? amHost : !amHost && i == 1;
+            boolean host = member.id() == hostId;
             if (host) tagX += tag(g, "방장", Theme.PLAYER[2], tagX, y + 16) + 6;
             if (me) tag(g, "나", color, tagX, y + 16);
-            Theme.text(g, me ? "참가자 ID " + playerId : "함께 등교하는 친구", 14, Theme.TEAL, x + 80, y + 52);
+            Theme.text(g, "참가자 ID " + member.id(), 14, Theme.TEAL, x + 80, y + 52);
         }
     }
 

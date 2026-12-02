@@ -1,6 +1,10 @@
 package game;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.function.DoubleFunction;
@@ -200,6 +204,21 @@ public record Stage(int number, String title, String background, List<Area> path
                 new Leg(1000, 668, 120, 0.5), new Leg(1000, 578, 120, 0.5)))));
 
     private static final List<Stage> ALL = List.of(STAGE_1, STAGE_2);
+
+    /** 좌표·장애물 순서·경로가 다른 버전끼리 접속하는 것을 막는다. */
+    public static String fingerprint() {
+        StringBuilder data = new StringBuilder("stage-data-v1\n").append(TILE).append(ALL);
+        for (Kind kind : Kind.values()) {
+            data.append(kind.name()).append('|').append(kind.sprite).append('|').append(kind.scale)
+                .append('|').append(kind.length).append('|').append(kind.thickness).append('|').append(kind.centerOffset);
+        }
+        try {
+            return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
+                .digest(data.toString().getBytes(StandardCharsets.UTF_8)));
+        } catch (NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("스테이지 버전을 확인할 수 없습니다.", ex);
+        }
+    }
 
     /** 번호에 맞는 스테이지. 없으면 null. */
     public static Stage of(int number) {
