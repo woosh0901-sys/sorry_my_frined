@@ -1,6 +1,8 @@
 package game;
 
-import java.nio.charset.StandardCharsets;
+import java.io.ByteArrayOutputStream;
+import java.io.DataOutputStream;
+import java.io.IOException;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
@@ -110,23 +112,24 @@ public record Stage(int number, String title, String background, List<Area> path
         // 두 바퀴를 도는 동안 궤도가 커졌다 작아진다.
         return curvedRoute(Kind.REBAR, 96, 150, 0.35, phase -> {
             double angle = 4 * Math.PI * phase + Math.PI / 2;
-            double scale = 0.22 + 0.78 * Math.pow(Math.sin(Math.PI * phase), 2);
-            return new Point(centerX + 36 * scale * Math.cos(angle),
-                centerY + 116 * scale * Math.sin(angle));
+            // 접속 시 좌표를 비교하므로 컴퓨터마다 같은 계산 결과를 사용한다.
+            double scale = 0.22 + 0.78 * StrictMath.pow(StrictMath.sin(Math.PI * phase), 2);
+            return new Point(centerX + 36 * scale * StrictMath.cos(angle),
+                centerY + 116 * scale * StrictMath.sin(angle));
         });
     }
 
     private static Obstacle figureEightTruck(double centerX, double centerY) {
         return curvedRoute(Kind.REMICON, 64, 180, 0.25, phase -> {
             double angle = 2 * Math.PI * phase - Math.PI / 2;
-            return new Point(centerX + 148 * Math.sin(angle), centerY + 26 * Math.sin(2 * angle));
+            return new Point(centerX + 148 * StrictMath.sin(angle), centerY + 26 * StrictMath.sin(2 * angle));
         });
     }
 
     private static Obstacle weavingTruck() {
         return curvedRoute(Kind.REMICON, 72, 165, 0.30, phase -> {
             double angle = 2 * Math.PI * phase;
-            return new Point(510 - 210 * Math.cos(angle), 220 + 26 * Math.sin(3 * angle));
+            return new Point(510 - 210 * StrictMath.cos(angle), 220 + 26 * StrictMath.sin(3 * angle));
         });
     }
 
@@ -207,17 +210,67 @@ public record Stage(int number, String title, String background, List<Area> path
 
     /** 좌표·장애물 순서·경로가 다른 버전끼리 접속하는 것을 막는다. */
     public static String fingerprint() {
-        StringBuilder data = new StringBuilder("stage-data-v1\n").append(TILE).append(ALL);
-        for (Kind kind : Kind.values()) {
-            data.append(kind.name()).append('|').append(kind.sprite).append('|').append(kind.scale)
-                .append('|').append(kind.length).append('|').append(kind.thickness).append('|').append(kind.centerOffset);
-        }
-        try {
+        // record.toString() 대신 필드 순서와 숫자의 바이트 표현을 고정한다.
+        try (ByteArrayOutputStream bytes = new ByteArrayOutputStream();
+             DataOutputStream data = new DataOutputStream(bytes)) {
+            data.writeUTF("stage-data-v2");
+            data.writeInt(TILE);
+            data.writeInt(ALL.size());
+            for (Stage stage : ALL) {
+                data.writeInt(stage.number());
+                data.writeUTF(stage.title());
+                data.writeUTF(stage.background());
+                data.writeInt(stage.paths().size());
+                for (Area area : stage.paths()) writeArea(data, area);
+                writeArea(data, stage.finish());
+                writePoint(data, stage.start());
+                data.writeInt(stage.coins().size());
+                for (Point coin : stage.coins()) writePoint(data, coin);
+                data.writeInt(stage.obstacles().size());
+                for (Obstacle obstacle : stage.obstacles()) {
+                    data.writeUTF(obstacle.kind().name());
+                    writePoint(data, obstacle.start());
+                    data.writeInt(obstacle.legs().size());
+                    for (Leg leg : obstacle.legs()) {
+                        writePoint(data, leg.target());
+                        data.writeDouble(leg.speed());
+                        data.writeDouble(leg.pauseSeconds());
+                    }
+                    data.writeBoolean(obstacle.crossing() != null);
+                    if (obstacle.crossing() != null) {
+                        writePoint(data, obstacle.crossing().launch());
+                        writePoint(data, obstacle.crossing().exit());
+                    }
+                }
+            }
+            data.writeInt(Kind.values().length);
+            for (Kind kind : Kind.values()) {
+                data.writeUTF(kind.name());
+                data.writeBoolean(kind.sprite != null);
+                if (kind.sprite != null) data.writeUTF(kind.sprite);
+                data.writeDouble(kind.scale);
+                data.writeDouble(kind.length);
+                data.writeDouble(kind.thickness);
+                data.writeDouble(kind.centerOffset);
+            }
+            data.flush();
             return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256")
-                .digest(data.toString().getBytes(StandardCharsets.UTF_8)));
-        } catch (NoSuchAlgorithmException ex) {
+                .digest(bytes.toByteArray()));
+        } catch (IOException | NoSuchAlgorithmException ex) {
             throw new IllegalStateException("스테이지 버전을 확인할 수 없습니다.", ex);
         }
+    }
+
+    private static void writePoint(DataOutputStream data, Point point) throws IOException {
+        data.writeDouble(point.x());
+        data.writeDouble(point.y());
+    }
+
+    private static void writeArea(DataOutputStream data, Area area) throws IOException {
+        data.writeDouble(area.x());
+        data.writeDouble(area.y());
+        data.writeDouble(area.width());
+        data.writeDouble(area.height());
     }
 
     /** 번호에 맞는 스테이지. 없으면 null. */
