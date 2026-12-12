@@ -17,7 +17,7 @@ import java.text.AttributedString;
 import java.util.HashMap;
 import java.util.Map;
 
-/** 메인 메뉴·폼·대기실이 함께 쓰는 색과 글꼴, 카드 모양. 게임 HUD(GamePanel)와 같은 모양으로 맞췄다. */
+/** 메뉴·폼·대기실·게임 HUD가 함께 쓰는 색과 글꼴, 카드 모양. */
 public final class Theme {
     public static final Color OUTLINE = new Color(0x2F4A45);
     public static final Color CREAM = new Color(0xFFF7E8);
@@ -25,13 +25,24 @@ public final class Theme {
     public static final Color PRIMARY = new Color(0x2AA3D3);
     public static final Color PLACEHOLDER = new Color(0xA9A08E);
     public static final Color ERROR = new Color(0xC8483C);
-    public static final Color[] PLAYER = {
-        new Color(0xF28B82), new Color(0x6EC1E4), new Color(0xF5C842), new Color(0x8CC57A)};
+    public static final Color CORAL = new Color(0xF28B82);
+    public static final Color YELLOW = new Color(0xF5C842);
+    private static final Color[] SEATS = {CORAL, new Color(0x6EC1E4), YELLOW, new Color(0x8CC57A)};
 
     private static final Font JUA = loadFont();
     private static final Map<Float, Font> FONTS = new HashMap<>();
 
     private Theme() { }
+
+    /** 입장 순서(1부터)에 따른 참가자 색. 대기실 카드와 게임 키캡이 같은 색을 쓴다. */
+    public static Color seatColor(int seat) {
+        return SEATS[Math.floorMod(seat - 1, SEATS.length)];
+    }
+
+    /** 같은 색에 투명도(0~255)만 바꾼다. */
+    public static Color withAlpha(Color color, int alpha) {
+        return new Color(color.getRed(), color.getGreen(), color.getBlue(), alpha);
+    }
 
     public static Font font(float size) {
         synchronized (FONTS) {
@@ -58,6 +69,12 @@ public final class Theme {
         g.setColor(OUTLINE);
         g.setStroke(new BasicStroke(stroke));
         g.draw(shape);
+    }
+
+    /** 양 끝이 반원인 납작한 배경. */
+    public static void pill(Graphics2D g, double x, double y, double w, double h, Color fill) {
+        g.setColor(fill);
+        g.fill(new RoundRectangle2D.Double(x, y, w, h, h, h));
     }
 
     /** centerY에 글자 높이 가운데를 맞춰 그리고, 그린 폭을 돌려준다. */

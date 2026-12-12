@@ -1,52 +1,36 @@
 package main;
 
-import javax.swing.*;
-import java.awt.*;
-import java.awt.event.ActionEvent;
+import java.awt.BasicStroke;
+import java.awt.Color;
+import java.awt.Graphics;
+import java.awt.Graphics2D;
 import java.awt.geom.RoundRectangle2D;
 import java.awt.image.BufferedImage;
+import ui.FlatButton;
+import ui.Theme;
 
-/** 버튼 동작은 JButton에 맡기고, 화면에는 PNG 이미지를 그린다. */
+/** 메뉴의 그림 버튼. 글자까지 PNG에 들어 있고, 마우스나 포커스가 오면 밝게 표시한다. */
 @SuppressWarnings("serial")
-final class ImageButton extends JButton {
+final class ImageButton extends FlatButton {
     private final BufferedImage artwork;
 
     ImageButton(BufferedImage artwork, String label) {
+        super(label);
         this.artwork = artwork;
-        setText(label);
-        getAccessibleContext().setAccessibleName(label);
         setToolTipText(label);
-        setBorderPainted(false);
-        setContentAreaFilled(false);
-        setFocusPainted(false);
-        setOpaque(false);
-        setRolloverEnabled(true);
-        setCursor(Cursor.getPredefinedCursor(Cursor.HAND_CURSOR));
-        getInputMap(WHEN_FOCUSED).put(KeyStroke.getKeyStroke("ENTER"), "activate");
-        getActionMap().put("activate", new AbstractAction() {
-            public void actionPerformed(ActionEvent event) { doClick(); }
-        });
-        getModel().addChangeListener(e -> repaint());
-        addFocusListener(new java.awt.event.FocusAdapter() {
-            public void focusGained(java.awt.event.FocusEvent e) { repaint(); }
-            public void focusLost(java.awt.event.FocusEvent e) { repaint(); }
-        });
     }
 
     @Override protected void paintComponent(Graphics graphics) {
         Graphics2D g = (Graphics2D) graphics.create();
-        g.setRenderingHint(RenderingHints.KEY_ANTIALIASING, RenderingHints.VALUE_ANTIALIAS_ON);
-        g.setRenderingHint(RenderingHints.KEY_INTERPOLATION, RenderingHints.VALUE_INTERPOLATION_BICUBIC);
-        boolean pressed = getModel().isArmed() && getModel().isPressed();
-        int dy = pressed ? Math.max(1, getHeight() * 3 / 63) : 0;
+        Theme.antialias(g);
+        int dy = isHeldDown() ? Math.max(1, getHeight() * 3 / 63) : 0;
         g.drawImage(artwork, 0, dy, getWidth(), getHeight() - dy, null);
         if (getModel().isRollover() || isFocusOwner()) {
-            g.setColor(new Color(255, 255, 255, 40));
-            g.fill(new RoundRectangle2D.Double(3, 3 + dy, getWidth() - 6,
-                getHeight() - 9 - dy, 20, 20));
+            g.setColor(Theme.withAlpha(Color.WHITE, 40));
+            g.fill(new RoundRectangle2D.Double(3, 3 + dy, getWidth() - 6, getHeight() - 9 - dy, 20, 20));
         }
         if (isFocusOwner()) {
-            g.setColor(new Color(0xDC9853));
+            g.setColor(FOCUS_RING);
             g.setStroke(new BasicStroke(2f));
             g.drawRoundRect(5, 5, getWidth() - 11, getHeight() - 12, 16, 16);
         }

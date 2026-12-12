@@ -1,34 +1,40 @@
 package main;
 
 import client.JavaChatClientView;
-import game.GamePanel;
+import client.OnlineGame;
+import client.RoomConnection;
 import game.Stage;
+import game.Stages;
 import java.awt.Cursor;
 import java.awt.Dimension;
 import java.awt.EventQueue;
 import java.awt.Insets;
 import java.awt.event.WindowAdapter;
 import java.awt.event.WindowEvent;
-import java.io.IOException;
-import java.util.ArrayList;
-import java.util.List;
+import java.io.EOFException;
+import java.net.BindException;
+import java.net.ConnectException;
+import java.net.NoRouteToHostException;
+import java.net.SocketException;
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
 import java.util.concurrent.ExecutionException;
 import javax.swing.JFrame;
 import javax.swing.JOptionPane;
 import javax.swing.JPanel;
 import javax.swing.SwingWorker;
-import server.JavaChatServer;
+import protocol.Message;
+import protocol.Protocol;
 
+/** 게임 창. 메뉴 → 입력 → 대기실 → 게임 순서로 화면을 바꾸고, 참가 중인 방의 연결을 관리한다. */
 @SuppressWarnings("serial")
 public final class Main extends JFrame implements MainMenuPanel.Actions {
-    private final MainMenuPanel menu;
-    private JavaChatClientView chat;
-    private JavaChatServer hostedServer;
-    private GamePanel game;
-    private final List<GamePanel.Slot> slots = new ArrayList<>();
-    private final List<JavaChatClientView.Member> roomMembers = new ArrayList<>();
-    private int stageNumber;
+    private final MainMenuPanel menu = new MainMenuPanel(this);
     private boolean connecting;
+    // 방에 참가하지 않았으면 셋 다 null이고, 대기실에 있으면 game만 null이다.
+    private Room room;
+    private JavaChatClientView lobby;
+    private OnlineGame game;
 
     public static void main(String[] args) {
         EventQueue.invokeLater(() -> new Main().setVisible(true));
@@ -36,207 +42,14 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
 
     private Main() {
         super("친구야 미안해");
-        menu = new MainMenuPanel(this);
         setContentPane(menu);
         setDefaultCloseOperation(DISPOSE_ON_CLOSE);
         addWindowListener(new WindowAdapter() {
-            @Override
-            public void windowClosed(WindowEvent event) {
-                closeRoom();
-            }
+            @Override public void windowClosed(WindowEvent event) { closeRoom(); }
         });
         pack();
         setMinimumSize(new Dimension(800, 480));
         setLocationRelativeTo(null);
-    }
-
-    @Override
-    public void createRoom() {
-        showConnectionForm(true);
-    }
-
-    @Override
-    public void joinRoom() {
-        showConnectionForm(false);
-    }
-
-    private void showConnectionForm(boolean host) {
-        if (connecting) return;
-        RoomFormPanel[] form = new RoomFormPanel[1];
-        form[0] = new RoomFormPanel(host, JavaChatServer.DEFAULT_PORT, new RoomFormPanel.Actions() {
-            @Override public void submit(String name, String ip, String port) {
-                try {
-                    if (name.isEmpty() || name.length() > 20 || name.chars().anyMatch(Character::isISOControl)) {
-                        throw new IllegalArgumentException("닉네임은 제어 문자 없이 1~20자로 입력하세요.");
-                    }
-                    if (!host && ip.isEmpty()) throw new IllegalArgumentException("방 주소를 입력하세요.");
-                    int number = Integer.parseInt(port);
-                    if (number < 1 || number > 65535) throw new NumberFormatException();
-                    form[0].setBusy(true);
-                    connect(host, host ? "127.0.0.1" : ip, number, name, form[0]);
-                } catch (NumberFormatException ex) {
-                    form[0].showError("포트는 1~65535 사이 숫자로 입력하세요.");
-                } catch (IllegalArgumentException ex) {
-                    form[0].showError(ex.getMessage());
-                }
-            }
-
-            @Override public void cancel() { showPanel(menu); }
-        });
-        showPanel(form[0]);
-    }
-
-    private void connect(boolean host, String address, int port, String name, RoomFormPanel form) {
-        connecting = true;
-        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
-        JavaChatClientView next = new JavaChatClientView(name, this::leaveRoom);
-        new SwingWorker<JavaChatServer, Void>() {
-            private String roomInfo;
-
-            // 방을 만들 때만 서버를 열고, 접속 작업은 Swing 이벤트 스레드 밖에서 진행한다.
-            @Override
-            protected JavaChatServer doInBackground() throws IOException {
-                JavaChatServer server = host ? new JavaChatServer(port, System.out::println) : null;
-                try {
-                    // 클라이언트가 /JOIN_OK와 참가자 ID를 받으면 connect()가 끝난다.
-                    next.connect(address, port);
-                    roomInfo = "방 주소 " + (server != null ? server.localAddresses() : address) + "  ·  포트 " + port;
-                    return server;
-                } catch (IOException | RuntimeException ex) {
-                    next.close();
-                    if (server != null) server.close();
-                    throw ex;
-                }
-            }
-
-            @Override
-            protected void done() {
-                connecting = false;
-                setCursor(Cursor.getDefaultCursor());
-                try {
-                    JavaChatServer server = get();
-                    if (!isDisplayable()) {
-                        next.close();
-                        if (server != null) server.close();
-                        return;
-                    }
-                    hostedServer = server;
-                    chat = next;
-                    chat.setGameHandler(message -> {
-                        if (chat == next) onGameMessage(message);
-                    });
-                    chat.setDisconnectHandler(() -> {
-                        if (chat != next) return;
-                        returnToMenu();
-                        if (isDisplayable()) showError("방과의 연결이 종료되었어요.");
-                    });
-                    // 참가가 승인되면 같은 창을 대기실로 바꾸고 채팅 수신을 시작한다.
-                    showPanel(chat);
-                    chat.listen(roomInfo);
-                } catch (InterruptedException ex) {
-                    Thread.currentThread().interrupt();
-                } catch (ExecutionException ex) {
-                    // 입력 화면에 실패 이유를 띄우고 다시 입력할 수 있게 한다.
-                    form.setBusy(false);
-                    form.showError("연결할 수 없어요: " + ex.getCause().getMessage());
-                }
-            }
-        }.execute();
-    }
-
-    // 서버가 판정한 상태를 Swing 화면에 반영한다.
-    private void onGameMessage(String message) {
-        String[] fields = message.split(" ", 5);
-        try {
-            switch (fields[0]) {
-                case "/ROOM" -> {
-                    if (fields.length == 3) chat.updateRoom(Integer.parseInt(fields[1]), Integer.parseInt(fields[2]));
-                }
-                case "/MEMBERS_BEGIN" -> roomMembers.clear();
-                case "/MEMBER" -> {
-                    String[] member = message.split(" ", 4);
-                    if (member.length == 4) roomMembers.add(new JavaChatClientView.Member(
-                        Integer.parseInt(member[1]), Integer.parseInt(member[2]), member[3]));
-                }
-                case "/MEMBERS_END" -> chat.showMembers(roomMembers);
-                case "/START" -> {
-                    if (fields.length == 2) showGame(Integer.parseInt(fields[1]));
-                }
-                case "/LOBBY" -> showLobby();
-                case "/ERROR" -> {
-                    if (fields.length == 2) chat.showRoomError(fields[1]);
-                }
-                default -> {
-                    if (game != null) updateGame(fields);
-                }
-            }
-        } catch (NumberFormatException ignored) { }
-    }
-
-    private void updateGame(String[] fields) {
-        switch (fields[0]) {
-            case "/SLOT" -> {
-                if (fields.length != 5 || fields[1].length() != 1) return;
-                char key = fields[1].charAt(0);
-                int seat = Integer.parseInt(fields[2]);
-                boolean mine = Integer.parseInt(fields[3]) == chat.playerId();
-                slots.removeIf(slot -> slot.key() == key);
-                slots.add(new GamePanel.Slot(key, fields[4], seat, mine));
-                game.setPlayers(slots);
-            }
-            case "/POS" -> {
-                if (fields.length == 3) game.setPlayerPosition(Double.parseDouble(fields[1]), Double.parseDouble(fields[2]));
-            }
-            case "/OBS" -> {
-                if (fields.length == 4) game.setObstaclePosition(Integer.parseInt(fields[1]),
-                    Double.parseDouble(fields[2]), Double.parseDouble(fields[3]));
-            }
-            case "/HELD" -> {
-                if (fields.length == 3 && fields[1].length() == 1) game.setKeyHeld(fields[1].charAt(0), fields[2].equals("1"));
-            }
-            case "/COIN" -> {
-                if (fields.length == 2) game.setCoinCollected(Integer.parseInt(fields[1]));
-            }
-            case "/HIT" -> {
-                if (fields.length == 2) game.playerHit(Integer.parseInt(fields[1]));
-            }
-            case "/CLEAR" -> {
-                if (fields.length == 3) game.showClear(Long.parseLong(fields[1]), Integer.parseInt(fields[2]),
-                    Stage.of(stageNumber + 1) != null);
-            }
-            default -> { }
-        }
-    }
-
-    // 대기실에서 게임 시작 신호를 받으면 같은 창을 게임 화면으로 바꾼다.
-    private void showGame(int number) {
-        Stage stage = Stage.of(number);
-        if (stage == null || chat == null) return;
-        if (game == null) {
-            game = new GamePanel(new GamePanel.Listener() {
-                @Override public void keyChanged(char key, boolean pressed) {
-                    if (chat != null && slots.stream().anyMatch(slot -> slot.mine() && slot.key() == key)) {
-                        chat.sendKey(key, pressed);
-                    }
-                }
-
-                @Override public void exitRequested() { leaveRoom(); }
-                @Override public void nextRequested() { if (chat != null) chat.requestNextStage(); }
-            });
-            game.setOnline(true);
-        }
-        stageNumber = number;
-        slots.clear();
-        game.setPlayers(slots);
-        game.startStage(stage);
-        if (getContentPane() != game) showPanel(game);
-        game.requestFocusInWindow();
-    }
-
-    private void showLobby() {
-        game = null;
-        slots.clear();
-        showPanel(chat);
     }
 
     private void showPanel(JPanel panel) {
@@ -245,10 +58,135 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
         repaint();
     }
 
+    // ---- 방 접속 ----
+
+    @Override public void createRoom() { showRoomForm(true); }
+    @Override public void joinRoom() { showRoomForm(false); }
+
+    private void showRoomForm(boolean host) {
+        if (connecting) return;
+        showPanel(new RoomFormPanel(host, new RoomFormPanel.Actions() {
+            @Override public void submit(RoomRequest request, RoomFormPanel form) { connect(request, form); }
+            @Override public void cancel() { showPanel(menu); }
+        }));
+    }
+
+    private void connect(RoomRequest request, RoomFormPanel form) {
+        connecting = true;
+        form.setBusy(true);
+        setCursor(Cursor.getPredefinedCursor(Cursor.WAIT_CURSOR));
+        new SwingWorker<Room, Void>() {
+            @Override protected Room doInBackground() throws Exception {
+                return Room.open(request);
+            }
+
+            @Override protected void done() {
+                connecting = false;
+                setCursor(Cursor.getDefaultCursor());
+                try {
+                    enterRoom(get());
+                } catch (InterruptedException ex) {
+                    Thread.currentThread().interrupt();
+                } catch (ExecutionException ex) {
+                    // 입력 화면에 실패 이유를 띄우고 다시 입력할 수 있게 한다.
+                    form.setBusy(false);
+                    form.showError("연결할 수 없어요: " + describeFailure(ex.getCause()));
+                }
+            }
+        }.execute();
+    }
+
+    // 운영체제가 준 영어 메시지 대신, 무엇을 확인하면 되는지 알려 준다.
+    private static String describeFailure(Throwable cause) {
+        if (cause instanceof BindException) return "이미 사용 중인 포트예요.";
+        if (cause instanceof UnknownHostException) return "방 주소를 찾을 수 없어요.";
+        if (cause instanceof ConnectException || cause instanceof NoRouteToHostException) {
+            return "방 주소와 포트를 확인하세요.";
+        }
+        if (cause instanceof SocketTimeoutException) return "응답이 없어요. 주소를 확인하세요.";
+        // 위의 BindException과 ConnectException도 SocketException이므로 이 검사는 뒤에 둔다.
+        if (cause instanceof EOFException || cause instanceof SocketException) return "서버가 연결을 끊었어요.";
+        return cause.getMessage() != null ? cause.getMessage() : "알 수 없는 오류가 발생했어요.";
+    }
+
+    private void enterRoom(Room joined) {
+        // 접속하는 동안 창을 닫았으면 방에 들어가지 않고 정리한다.
+        if (!isDisplayable()) {
+            joined.close();
+            return;
+        }
+        room = joined;
+        lobby = new JavaChatClientView(joined.connection(), joined.info(), this::leaveRoom);
+        showPanel(lobby);
+        joined.connection().listen(new RoomListener(joined));
+        lobby.focusChatInput();
+    }
+
+    // ---- 서버 메시지 ----
+
+    /** 방에서 온 소식을 화면에 전한다. 나간 뒤 뒤늦게 도착한 소식은 버린다. */
+    private final class RoomListener implements RoomConnection.Listener {
+        private final Room source;
+
+        RoomListener(Room source) {
+            this.source = source;
+        }
+
+        @Override public void commandReceived(Message message) {
+            if (room != source) return;
+            try {
+                handleCommand(message);
+            } catch (IllegalArgumentException ex) {
+                // 잘못된 메시지 하나 때문에 게임이 멈추지 않도록 기록만 남기고 넘어간다.
+                System.err.println("메시지를 무시합니다: " + ex.getMessage());
+            }
+        }
+
+        @Override public void chatReceived(String text) {
+            if (room == source) lobby.showChat(text);
+        }
+
+        @Override public void connectionLost() {
+            if (room != source) return;
+            returnToMenu();
+            if (isDisplayable()) showError("방과의 연결이 종료되었어요.");
+        }
+    }
+
+    // 화면을 바꾸는 명령만 여기서 처리하고, 나머지는 지금 화면에 맡긴다.
+    private void handleCommand(Message message) {
+        switch (message.command()) {
+            case Protocol.START -> startGame(message.integer(0));
+            case Protocol.LOBBY -> returnToLobby();
+            case Protocol.ROOM, Protocol.MEMBERS_BEGIN, Protocol.MEMBER, Protocol.MEMBERS_END, Protocol.ERROR ->
+                lobby.handle(message);
+            default -> {
+                if (game != null) game.handle(message);
+            }
+        }
+    }
+
+    // 다음 스테이지로 넘어갈 때는 이미 떠 있는 게임 화면을 그대로 쓴다.
+    private void startGame(int stageNumber) {
+        Stage stage = Stages.of(stageNumber);
+        if (stage == null) throw new IllegalArgumentException("없는 스테이지 번호입니다: " + stageNumber);
+        if (game == null) {
+            game = new OnlineGame(room.connection(), this::leaveRoom);
+            showPanel(game.panel());
+        }
+        game.start(stage);
+    }
+
+    private void returnToLobby() {
+        game = null;
+        showPanel(lobby);
+    }
+
+    // ---- 방 나가기 ----
+
     private void leaveRoom() {
-        if (hostedServer != null && JOptionPane.showConfirmDialog(this,
-                "방을 닫으면 참가자의 연결도 종료됩니다. 나갈까요?",
-                "방 나가기", JOptionPane.YES_NO_OPTION) != JOptionPane.YES_OPTION) return;
+        if (room != null && room.hosted()
+            && !confirm("방을 닫으면 참가자의 연결도 종료됩니다. 나갈까요?", "방 나가기")) return;
         returnToMenu();
     }
 
@@ -258,25 +196,15 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
     }
 
     private void closeRoom() {
-        roomMembers.clear();
+        if (room != null) room.close();
+        room = null;
+        lobby = null;
         game = null;
-        slots.clear();
-        if (chat != null) {
-            chat.close();
-            chat = null;
-        }
-        if (hostedServer != null) {
-            hostedServer.close();
-            hostedServer = null;
-        }
     }
 
-    private void showError(String message) {
-        JOptionPane.showMessageDialog(this, message, "접속 오류", JOptionPane.ERROR_MESSAGE);
-    }
+    // ---- 메뉴와 대화상자 ----
 
-    @Override
-    public void howToPlay() {
+    @Override public void howToPlay() {
         JOptionPane.showMessageDialog(this,
             "한 명이 방을 만들고 친구에게 방 주소와 포트를 알려 주세요.\n"
             + "친구는 참여하기에서 주소와 포트를 입력하면 같은 대기실에 들어와요.\n\n"
@@ -286,8 +214,7 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
             "게임 방법", JOptionPane.INFORMATION_MESSAGE);
     }
 
-    @Override
-    public void settings() {
+    @Override public void settings() {
         String[] choices = {"1280 × 720", "960 × 540"};
         String selected = (String) JOptionPane.showInputDialog(this, "화면 크기를 선택하세요.",
             "설정", JOptionPane.PLAIN_MESSAGE, null, choices, choices[0]);
@@ -298,9 +225,16 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
         setLocationRelativeTo(null);
     }
 
-    @Override
-    public void exit() {
-        if (JOptionPane.showConfirmDialog(this, "게임을 종료할까요?", "게임 종료",
-                JOptionPane.YES_NO_OPTION) == JOptionPane.YES_OPTION) dispose();
+    @Override public void exit() {
+        if (confirm("게임을 종료할까요?", "게임 종료")) dispose();
+    }
+
+    private boolean confirm(String question, String title) {
+        return JOptionPane.showConfirmDialog(this, question, title, JOptionPane.YES_NO_OPTION)
+            == JOptionPane.YES_OPTION;
+    }
+
+    private void showError(String message) {
+        JOptionPane.showMessageDialog(this, message, "접속 오류", JOptionPane.ERROR_MESSAGE);
     }
 }
