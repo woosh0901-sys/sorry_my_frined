@@ -146,10 +146,11 @@ public final class Main extends JFrame implements MainMenuPanel.Actions {
             if (room == source) lobby.showChat(text);
         }
 
-        @Override public void connectionLost() {
+        @Override public void connectionLost(boolean timedOut) {
             if (room != source) return;
             returnToMenu();
-            if (isDisplayable()) showError("방과의 연결이 종료되었어요.");
+            if (isDisplayable()) showError(timedOut ? "서버 응답이 없어요. 네트워크를 확인하고 다시 참여해 주세요."
+                : "방과의 연결이 종료되었어요.");
         }
     }
 

@@ -199,12 +199,17 @@ final class HudPainter {
         double w = 520, h = 330, x = (WIDTH - w) / 2, y = (HEIGHT - h) / 2;
         Theme.card(g, x, y, w, h, 30, Theme.CREAM, 6, CARD_STROKE);
         boolean hasNext = state.nextStageAvailable();
-        Theme.centered(g, "도착!", 54, Theme.OUTLINE, CENTER_X, y + 66);
-        Theme.centered(g, hasNext ? "STAGE " + state.stage().number() + " 클리어" : "한성대 등교 성공",
-            22, Theme.TEAL, CENTER_X, y + 112);
-        paintResultRow(g, "icon-stopwatch", "기록", formatTime(state.elapsedMillis(now)), x, y + 146);
-        paintResultRow(g, "icon-bandage", "넘어짐", state.deaths() + "번", x, y + 188);
-        paintResultRow(g, "icon-coin", "코인", coinText(), x, y + 230);
+        GameResult total = state.result();
+        Theme.centered(g, total == null ? "도착!" : "한성대 등교 성공!", 48, Theme.OUTLINE, CENTER_X, y + 66);
+        String subtitle = total == null ? "STAGE " + state.stage().number() + " 클리어"
+            : (online ? "우리 팀 최종 기록" : "최종 기록");
+        Theme.centered(g, subtitle, 22, Theme.TEAL, CENTER_X, y + 112);
+        long time = total == null ? state.elapsedMillis(now) : total.millis();
+        int deaths = total == null ? state.deaths() : total.deaths();
+        String coins = total == null ? coinText() : total.coins() + " / " + total.availableCoins();
+        paintResultRow(g, "icon-stopwatch", "기록", formatTime(time), x, y + 146);
+        paintResultRow(g, "icon-bandage", "넘어짐", deaths + "번", x, y + 188);
+        paintResultRow(g, "icon-coin", "코인", coins, x, y + 230);
         Theme.centered(g, hasNext ? "Enter 다음 스테이지 · Esc 나가기" : "Esc 나가기", 17, Theme.TEAL,
             CENTER_X, y + h - 26);
     }

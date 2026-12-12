@@ -2,7 +2,6 @@ package server;
 
 import game.Direction;
 import game.GameWorld;
-import game.Stage;
 import game.StageFingerprint;
 import game.Stages;
 import java.io.IOException;
@@ -44,6 +43,8 @@ public final class JavaChatServer implements AutoCloseable {
         this.log = log;
         serverSocket = new ServerSocket(port);
         gameClock.scheduleWithFixedDelay(this::tick, 0, TICK_MILLIS, TimeUnit.MILLISECONDS);
+        gameClock.scheduleWithFixedDelay(this::ping, Protocol.PING_INTERVAL_MILLIS,
+            Protocol.PING_INTERVAL_MILLIS, TimeUnit.MILLISECONDS);
         new Thread(this::acceptClients, "smf-room-accept").start();
         log.accept("서버 시작: " + serverSocket.getLocalPort());
     }
@@ -110,19 +111,28 @@ public final class JavaChatServer implements AutoCloseable {
     }
 
     /** 연결이 끝난 참가자를 정리한다. 게임 중이었다면 담당 키가 비므로 모두 대기실로 돌아간다. */
-    void leave(UserService user) {
+    void leave(UserService user, boolean timedOut) {
         synchronized (users) {
             users.remove(user);
             if (!user.joined()) return;
             if (!serverSocket.isClosed()) {
-                if (game != null) endGame("참가자가 나가 게임을 종료했습니다.");
+                String notice = "참가자 " + user.userName() + "님의 연결이 끊겼습니다.";
+                if (game != null) endGame(timedOut ? notice : "참가자가 나가 게임을 종료했습니다.");
+                else if (timedOut) broadcast(List.of(notice));
                 broadcastRoom();
             }
         }
-        log.accept(user.userName() + " 퇴장");
+        log.accept(user.userName() + (timedOut ? " 응답 시간 초과" : " 퇴장"));
     }
 
     // ---- 메시지 처리 ----
+
+    // 입력이 없는 대기실이나 클리어 화면에서도 양쪽이 연결을 확인한다.
+    private void ping() {
+        synchronized (users) {
+            if (!serverSocket.isClosed()) broadcast(List.of(Protocol.PING));
+        }
+    }
 
     /** 참가자가 보낸 메시지를 처리한다. 규약에 맞지 않는 명령은 무시한다. */
     void receive(UserService user, String text) {
@@ -145,8 +155,7 @@ public final class JavaChatServer implements AutoCloseable {
                 if (key != null) broadcast(game.pressKey(user.playerId(), key));
             }
             case Protocol.NEXT -> {
-                Stage next = game == null ? null : game.nextStage();
-                if (next != null) startStage(next);
+                if (message.valueCount() == 0 && game != null && game.advance()) announceStage();
             }
             default -> { }
         }
@@ -165,12 +174,14 @@ public final class JavaChatServer implements AutoCloseable {
         if (players.get(0) != requester) reject(requester, RoomError.HOST_ONLY);
         else if (game != null) reject(requester, RoomError.GAME_IN_PROGRESS);
         else if (players.size() < Protocol.MIN_PLAYERS) reject(requester, RoomError.NOT_ENOUGH_PLAYERS);
-        else startStage(Stages.STAGE_1);
+        else {
+            game = new GameSession(Stages.STAGE_1, players.stream()
+                .map(user -> new GameSession.Player(user.playerId(), user.userName())).toList());
+            announceStage();
+        }
     }
 
-    private void startStage(Stage stage) {
-        game = new GameSession(stage, players().stream()
-            .map(user -> new GameSession.Player(user.playerId(), user.userName())).toList());
+    private void announceStage() {
         lastTick = System.nanoTime();
         broadcast(game.startMessages());
     }

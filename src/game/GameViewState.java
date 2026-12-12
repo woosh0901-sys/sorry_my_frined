@@ -67,6 +67,7 @@ final class GameViewState {
     private boolean cleared;
     private long clearMillis;
     private boolean nextStageAvailable;
+    private GameResult result;
 
     void start(Stage next, long now) {
         stage = next;
@@ -82,6 +83,7 @@ final class GameViewState {
         pressed.clear();
         heading = null;
         cleared = false;
+        result = null;
     }
 
     void setSlots(List<GamePanel.Slot> next) {
@@ -119,6 +121,10 @@ final class GameViewState {
         nextStageAvailable = hasNextStage;
     }
 
+    void showResult(GameResult total) {
+        if (cleared && !nextStageAvailable) result = total;
+    }
+
     void setHeading(Direction direction, boolean on) {
         if (on) heading = direction;
         else if (heading == direction) heading = null;
@@ -142,6 +148,7 @@ final class GameViewState {
     List<ObstacleView> obstacles() { return obstacles; }
     List<GamePanel.Slot> slots() { return slots; }
     boolean cleared() { return cleared; }
+    GameResult result() { return result; }
     boolean nextStageAvailable() { return nextStageAvailable; }
 
     /** 서버가 고른 이동 방향. 멈춰 있으면 null. */

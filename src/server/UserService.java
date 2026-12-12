@@ -5,6 +5,7 @@ import java.io.DataInputStream;
 import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.List;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.BlockingQueue;
@@ -39,6 +40,7 @@ final class UserService extends Thread {
 
     @Override
     public void run() {
+        boolean timedOut = false;
         try (socket) {
             socket.setSoTimeout(JOIN_TIMEOUT_MILLIS);
             socket.setTcpNoDelay(true);
@@ -51,14 +53,20 @@ final class UserService extends Thread {
                 output.flush();
                 return;
             }
-            socket.setSoTimeout(0);
+            socket.setSoTimeout(Protocol.READ_TIMEOUT_MILLIS);
             writer.start();
-            while (!isClosed()) server.receive(this, input.readUTF().trim());
+            while (!isClosed()) {
+                String text = input.readUTF().trim();
+                // 응답을 읽는 것만으로 수신 대기가 갱신된다. 게임 입력으로는 넘기지 않는다.
+                if (!Protocol.PONG.equals(text)) server.receive(this, text);
+            }
+        } catch (SocketTimeoutException ex) {
+            timedOut = true;
         } catch (IOException ex) {
             // 참가자가 나가거나 연결이 끊기면 여기로 온다. 목록 정리는 아래에서 한다.
         } finally {
             close();
-            server.leave(this);
+            server.leave(this, timedOut);
         }
     }
 
