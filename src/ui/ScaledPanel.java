@@ -12,7 +12,7 @@ import javax.swing.JPanel;
 
 /**
  * 1280×720 기준 좌표로 그리고 배치하는 패널. 창 크기가 바뀌면 그림과 컴포넌트에 같은 배율을 적용해 가운데에 맞춘다.
- * MainMenuPanel과 같은 방식이고, 폼과 대기실이 함께 쓴다.
+ * 메뉴, 폼, 대기실, 게임 화면이 모두 이 클래스를 상속한다.
  */
 @SuppressWarnings("serial")
 public abstract class ScaledPanel extends JPanel {
@@ -27,6 +27,7 @@ public abstract class ScaledPanel extends JPanel {
 
     protected ScaledPanel() {
         super(null);
+        setBackground(Theme.OUTLINE);
     }
 
     @Override public Dimension getPreferredSize() {
@@ -56,8 +57,8 @@ public abstract class ScaledPanel extends JPanel {
 
     @Override protected final void paintComponent(Graphics graphics) {
         Graphics2D g = (Graphics2D) graphics.create();
-        // 창 비율이 16:9가 아니면 남는 여백을 진녹색으로 채운다.
-        g.setColor(Theme.OUTLINE);
+        // 창 비율이 16:9가 아니면 남는 여백을 배경색으로 채운다.
+        g.setColor(getBackground());
         g.fillRect(0, 0, getWidth(), getHeight());
         double s = scale();
         g.translate(offsetX(s), offsetY(s));

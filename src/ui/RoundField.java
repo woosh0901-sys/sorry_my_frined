@@ -28,8 +28,8 @@ public final class RoundField extends JTextField implements ScaledPanel.Scalable
         setSelectionColor(new Color(0xBFE6F5));
         setScale(1);
         addFocusListener(new FocusAdapter() {
-            @Override public void focusGained(FocusEvent e) { repaint(); }
-            @Override public void focusLost(FocusEvent e) { repaint(); }
+            @Override public void focusGained(FocusEvent event) { repaint(); }
+            @Override public void focusLost(FocusEvent event) { repaint(); }
         });
     }
 

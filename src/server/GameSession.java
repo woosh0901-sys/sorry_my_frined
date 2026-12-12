@@ -1,22 +1,25 @@
 package server;
 
+import game.Direction;
 import game.GameWorld;
 import game.Stage;
+import game.Stages;
 import java.util.ArrayList;
 import java.util.List;
-import java.util.Set;
+import protocol.Message;
+import protocol.Protocol;
 
-/** 서버가 한 스테이지의 입력과 판정을 관리한다. */
+/** 서버가 한 스테이지의 입력과 판정을 관리한다. 바뀐 내용은 모두에게 보낼 메시지 목록으로 돌려준다. */
 final class GameSession {
     record Player(int id, String name) { }
 
-    private static final String KEYS = "WASD";
     private final GameWorld world;
     private final List<Player> players;
+    /** W·A·S·D 순서로 담당자의 좌석 번호(0부터). */
     private final int[] owners;
-    // 마지막으로 누른 방향. 키를 떼도 다른 키가 눌릴 때까지 이 방향으로 계속 움직인다. 0이면 멈춤.
-    private char direction;
     private final boolean[] reportedCoins;
+    // 마지막으로 누른 방향. 키를 떼도 다른 키가 눌릴 때까지 이 방향으로 계속 움직인다. 멈춰 있으면 null.
+    private Direction direction;
 
     GameSession(Stage stage, List<Player> players) {
         this.players = List.copyOf(players);
@@ -30,68 +33,74 @@ final class GameSession {
         reportedCoins = new boolean[stage.coins().size()];
     }
 
+    /** 게임 시작 신호와 담당 키 배정. */
     List<String> startMessages() {
         List<String> messages = new ArrayList<>();
-        messages.add("/START " + world.stage().number());
-        for (int i = 0; i < KEYS.length(); i++) {
-            int seat = owners[i];
+        messages.add(Message.format(Protocol.START, world.stage().number()));
+        for (Direction key : Direction.values()) {
+            int seat = owners[key.ordinal()];
             Player player = players.get(seat);
-            messages.add("/SLOT " + KEYS.charAt(i) + " " + (seat + 1) + " " + player.id() + " " + player.name());
+            messages.add(Message.format(Protocol.SLOT, key.key(), seat + 1, player.id(), player.name()));
         }
         return messages;
     }
 
-    /** 담당자가 누른 키로 방향을 바꾸고, 모두에게 보낼 /HELD 메시지를 돌려준다. 키를 뗀 것은 무시한다. */
-    List<String> changeKey(int playerId, char key, boolean pressed) {
-        int index = KEYS.indexOf(key);
-        if (!pressed || world.cleared() || index < 0 || players.get(owners[index]).id() != playerId) return List.of();
-        if (key == direction) return List.of();
+    /** 담당자가 누른 키로 방향을 바꾼다. 담당이 아니거나 이미 그 방향이면 아무 일도 하지 않는다. */
+    List<String> pressKey(int playerId, Direction key) {
+        boolean owner = players.get(owners[key.ordinal()]).id() == playerId;
+        if (world.cleared() || !owner || key == direction) return List.of();
         List<String> messages = new ArrayList<>();
         stop(messages);
         direction = key;
-        messages.add(heldMessage(key, true));
+        messages.add(Message.format(Protocol.HELD, key.key(), Protocol.ON));
         return messages;
     }
 
+    /** 클리어했으면 다음 스테이지. 진행 중이거나 마지막 스테이지면 null. */
     Stage nextStage() {
-        return world.cleared() ? Stage.of(world.stage().number() + 1) : null;
+        return world.cleared() ? Stages.next(world.stage()) : null;
     }
 
+    /** seconds초만큼 진행하고 바뀐 상태를 돌려준다. */
     List<String> step(double seconds) {
         if (world.cleared()) return List.of();
         int previousDeaths = world.deaths();
-        world.step(seconds, direction == 0 ? Set.of() : Set.of(direction));
+        world.step(seconds, direction);
+
         List<String> messages = new ArrayList<>();
-        messages.add("/POS " + world.x() + " " + world.y());
-        for (int i = 0; i < world.stage().obstacles().size(); i++) {
-            messages.add("/OBS " + i + " " + world.obstacleX(i) + " " + world.obstacleY(i));
-        }
-        for (int i = 0; i < reportedCoins.length; i++) {
-            if (!reportedCoins[i] && world.coinCollected(i)) {
-                reportedCoins[i] = true;
-                messages.add("/COIN " + i);
-            }
-        }
+        addPositions(messages);
+        addNewCoins(messages);
         if (world.deaths() != previousDeaths) {
-            messages.add("/HIT " + world.deaths());
+            messages.add(Message.format(Protocol.HIT, world.deaths()));
             // 넘어져 출발점으로 돌아가면 멈춘다. 그대로 두면 같은 방향으로 다시 달려가 연달아 부딪힌다.
             stop(messages);
         }
         if (world.cleared()) {
             stop(messages);
-            messages.add("/CLEAR " + world.elapsedMillis() + " " + world.deaths());
+            messages.add(Message.format(Protocol.CLEAR, world.elapsedMillis(), world.deaths()));
         }
         return messages;
     }
 
-    // 지금 방향을 멈추고, 화면의 키 표시도 끄도록 알린다.
-    private void stop(List<String> messages) {
-        if (direction == 0) return;
-        messages.add(heldMessage(direction, false));
-        direction = 0;
+    private void addPositions(List<String> messages) {
+        messages.add(Message.format(Protocol.POSITION, world.x(), world.y()));
+        for (int i = 0; i < world.stage().obstacles().size(); i++) {
+            messages.add(Message.format(Protocol.OBSTACLE, i, world.obstacleX(i), world.obstacleY(i)));
+        }
     }
 
-    private static String heldMessage(char key, boolean pressed) {
-        return "/HELD " + key + (pressed ? " 1" : " 0");
+    private void addNewCoins(List<String> messages) {
+        for (int i = 0; i < reportedCoins.length; i++) {
+            if (reportedCoins[i] || !world.coinCollected(i)) continue;
+            reportedCoins[i] = true;
+            messages.add(Message.format(Protocol.COIN, i));
+        }
+    }
+
+    // 지금 방향을 멈추고, 화면의 키 표시도 끄도록 알린다.
+    private void stop(List<String> messages) {
+        if (direction == null) return;
+        messages.add(Message.format(Protocol.HELD, direction.key(), Protocol.OFF));
+        direction = null;
     }
 }
