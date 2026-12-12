@@ -8,6 +8,7 @@ import java.io.DataOutputStream;
 import java.io.IOException;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.RejectedExecutionException;
@@ -26,7 +27,7 @@ public final class RoomConnection implements AutoCloseable {
         void commandReceived(Message message);
         void chatReceived(String text);
         /** 내가 나간 것이 아니라 연결이 끊겼을 때 한 번만 불린다. */
-        void connectionLost();
+        void connectionLost(boolean timedOut);
     }
 
     private static final int TIMEOUT_MILLIS = 4000;
@@ -53,8 +54,7 @@ public final class RoomConnection implements AutoCloseable {
         output = new DataOutputStream(socket.getOutputStream());
         write(Message.format(Protocol.JOIN, StageFingerprint.compute(), userName));
         playerId = readJoinReply(Message.parse(input.readUTF()));
-        // 참가한 뒤에는 채팅이 오래 없어도 연결을 유지한다.
-        socket.setSoTimeout(0);
+        socket.setSoTimeout(Protocol.READ_TIMEOUT_MILLIS);
     }
 
     private static int readJoinReply(Message reply) throws IOException {
@@ -77,6 +77,11 @@ public final class RoomConnection implements AutoCloseable {
         try {
             while (!closed.get()) {
                 String text = input.readUTF();
+                // 화면을 그리는 중에도 서버의 연결 확인에는 바로 응답한다.
+                if (Protocol.PING.equals(text)) {
+                    send(Protocol.PONG);
+                    continue;
+                }
                 // 수신은 이 스레드에서 기다리고, 화면 갱신은 Swing 스레드에 맡긴다.
                 if (Protocol.isCommand(text)) {
                     Message message = Message.parse(text.strip());
@@ -86,7 +91,7 @@ public final class RoomConnection implements AutoCloseable {
                 }
             }
         } catch (IOException ex) {
-            connectionLost();
+            connectionLost(ex);
         }
     }
 
@@ -113,7 +118,7 @@ public final class RoomConnection implements AutoCloseable {
                 try {
                     write(message);
                 } catch (IOException ex) {
-                    connectionLost();
+                    connectionLost(ex);
                 }
             });
         } catch (RejectedExecutionException ex) {
@@ -126,8 +131,8 @@ public final class RoomConnection implements AutoCloseable {
         output.flush();
     }
 
-    private void connectionLost() {
-        if (closeOnce()) EventQueue.invokeLater(listener::connectionLost);
+    private void connectionLost(IOException cause) {
+        if (closeOnce()) EventQueue.invokeLater(() -> listener.connectionLost(cause instanceof SocketTimeoutException));
     }
 
     @Override

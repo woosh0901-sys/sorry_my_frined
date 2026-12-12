@@ -1,6 +1,7 @@
 package client;
 
 import game.Direction;
+import game.GameResult;
 import game.GamePanel;
 import game.Stage;
 import game.Stages;
@@ -48,6 +49,8 @@ public final class OnlineGame implements GamePanel.Listener {
             case Protocol.HIT -> panel.playerHit(message.integer(0));
             case Protocol.CLEAR ->
                 panel.showClear(message.longInteger(0), message.integer(1), Stages.hasNext(stage));
+            case Protocol.RESULT -> panel.showResult(new GameResult(message.longInteger(0),
+                message.integer(1), message.integer(2), message.integer(3)));
             default -> { }
         }
     }

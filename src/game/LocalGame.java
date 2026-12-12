@@ -18,6 +18,7 @@ public final class LocalGame implements GamePanel.Listener {
     private final Timer ticker = new Timer(TICK_MILLIS, event -> tick());
     private final Runnable onExit;
     private GameWorld world;
+    private GameResult total = GameResult.EMPTY;
     // 마지막으로 누른 방향. 멈춰 있으면 null.
     private Direction direction;
     private long lastTick;
@@ -71,7 +72,10 @@ public final class LocalGame implements GamePanel.Listener {
         if (world.cleared() && !shownClear) {
             shownClear = true;
             changeDirection(null);
-            panel.showClear(world.elapsedMillis(), world.deaths(), Stages.hasNext(world.stage()));
+            boolean hasNext = Stages.hasNext(world.stage());
+            panel.showClear(world.elapsedMillis(), world.deaths(), hasNext);
+            total = total.addStage(world);
+            if (!hasNext) panel.showResult(total);
         }
     }
 

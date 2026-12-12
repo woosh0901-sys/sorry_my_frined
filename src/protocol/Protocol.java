@@ -13,6 +13,8 @@ public final class Protocol {
     public static final String KEY = "/KEY";
     /** 클리어 후 다음 스테이지 요청. */
     public static final String NEXT = "/NEXT";
+    /** 서버의 연결 확인에 대한 응답. */
+    public static final String PONG = "/PONG";
 
     // ---- 양방향 ----
 
@@ -37,6 +39,8 @@ public final class Protocol {
     public static final String LOBBY = "/LOBBY";
     /** {@code /ERROR 사유}. 사유는 {@link RoomError}의 이름이다. */
     public static final String ERROR = "/ERROR";
+    /** 대기실과 게임에서 주기적으로 보내는 연결 확인. */
+    public static final String PING = "/PING";
 
     // ---- 서버 → 클라이언트: 게임 진행 ----
 
@@ -54,6 +58,8 @@ public final class Protocol {
     public static final String HIT = "/HIT";
     /** 스테이지 클리어. {@code /CLEAR 걸린시간ms 넘어진횟수} */
     public static final String CLEAR = "/CLEAR";
+    /** 마지막 /CLEAR 직후 한 번. {@code /RESULT 총시간ms 총넘어짐 획득코인 전체코인} */
+    public static final String RESULT = "/RESULT";
 
     // ---- 명령에 쓰는 값 ----
 
@@ -65,6 +71,8 @@ public final class Protocol {
     // ---- 양쪽이 같이 검사하는 제한 ----
 
     public static final int DEFAULT_PORT = 30000;
+    public static final int PING_INTERVAL_MILLIS = 3_000;
+    public static final int READ_TIMEOUT_MILLIS = 15_000;
     public static final int MIN_PLAYERS = 2;
     public static final int MAX_PLAYERS = 4;
     public static final int MAX_CHAT_LENGTH = 500;

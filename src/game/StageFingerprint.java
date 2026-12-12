@@ -13,7 +13,7 @@ import java.util.HexFormat;
  */
 public final class StageFingerprint {
     /** 아래에서 기록하는 순서나 항목을 바꾸면 함께 올린다. */
-    private static final String FORMAT_VERSION = "stage-data-v2";
+    private static final String FORMAT_VERSION = "stage-data-v3";
 
     private StageFingerprint() { }
 
@@ -71,6 +71,7 @@ public final class StageFingerprint {
         data.writeDouble(kind.length());
         data.writeDouble(kind.thickness());
         data.writeDouble(kind.centerOffset());
+        data.writeBoolean(kind.rotates());
     }
 
     private static void writeArea(DataOutputStream data, Stage.Area area) throws IOException {

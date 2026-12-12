@@ -1,6 +1,7 @@
 package server;
 
 import game.Direction;
+import game.GameResult;
 import game.GameWorld;
 import game.Stage;
 import game.Stages;
@@ -9,15 +10,16 @@ import java.util.List;
 import protocol.Message;
 import protocol.Protocol;
 
-/** 서버가 한 스테이지의 입력과 판정을 관리한다. 바뀐 내용은 모두에게 보낼 메시지 목록으로 돌려준다. */
+/** 한 게임의 참가자와 누적 기록을 유지하고, 스테이지마다 판정 상태만 교체한다. */
 final class GameSession {
     record Player(int id, String name) { }
 
-    private final GameWorld world;
+    private GameWorld world;
+    private GameResult total = GameResult.EMPTY;
     private final List<Player> players;
     /** W·A·S·D 순서로 담당자의 좌석 번호(0부터). */
     private final int[] owners;
-    private final boolean[] reportedCoins;
+    private boolean[] reportedCoins;
     // 마지막으로 누른 방향. 키를 떼도 다른 키가 눌릴 때까지 이 방향으로 계속 움직인다. 멈춰 있으면 null.
     private Direction direction;
 
@@ -29,6 +31,11 @@ final class GameSession {
             case 4 -> new int[] {0, 1, 2, 3};
             default -> throw new IllegalArgumentException("게임에는 2~4명이 필요합니다.");
         };
+        startStage(stage);
+    }
+
+    private void startStage(Stage stage) {
+        direction = null;
         world = new GameWorld(stage);
         reportedCoins = new boolean[stage.coins().size()];
     }
@@ -56,9 +63,11 @@ final class GameSession {
         return messages;
     }
 
-    /** 클리어했으면 다음 스테이지. 진행 중이거나 마지막 스테이지면 null. */
-    Stage nextStage() {
-        return world.cleared() ? Stages.next(world.stage()) : null;
+    boolean advance() {
+        Stage next = Stages.next(world.stage());
+        if (!world.cleared() || next == null) return false;
+        startStage(next);
+        return true;
     }
 
     /** seconds초만큼 진행하고 바뀐 상태를 돌려준다. */
@@ -78,6 +87,12 @@ final class GameSession {
         if (world.cleared()) {
             stop(messages);
             messages.add(Message.format(Protocol.CLEAR, world.elapsedMillis(), world.deaths()));
+            // 다음 틱부터는 위에서 바로 반환하므로 한 스테이지를 한 번만 더한다.
+            total = total.addStage(world);
+            if (!Stages.hasNext(world.stage())) {
+                messages.add(Message.format(Protocol.RESULT, total.millis(), total.deaths(),
+                    total.coins(), total.availableCoins()));
+            }
         }
         return messages;
     }

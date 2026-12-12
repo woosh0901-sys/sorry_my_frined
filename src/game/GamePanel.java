@@ -94,6 +94,10 @@ public final class GamePanel extends ScaledPanel {
         state.clear(elapsedMillis, totalDeaths, hasNextStage);
     }
 
+    public void showResult(GameResult result) {
+        state.showResult(result);
+    }
+
     // ---- 입력 ----
 
     private void bindKeys() {
